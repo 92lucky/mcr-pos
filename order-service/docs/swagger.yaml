@@ -1,0 +1,77 @@
+definitions:
+  api.CreateOrderRequest:
+    properties:
+      items:
+        items:
+          type: integer
+        type: array
+      user_id:
+        type: integer
+    type: object
+  api.CreateOrderResponse:
+    properties:
+      order_id:
+        type: integer
+    type: object
+  api.GetByIDResponse:
+    properties:
+      id:
+        type: integer
+      item_name:
+        type: string
+      quantity:
+        type: integer
+    type: object
+info:
+  contact: {}
+paths:
+  /orders:
+    post:
+      consumes:
+      - application/json
+      description: Buat order baru
+      parameters:
+      - description: Order data
+        in: body
+        name: order
+        required: true
+        schema:
+          $ref: '#/definitions/api.CreateOrderRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.CreateOrderResponse'
+      summary: Create new order
+      tags:
+      - Orders
+  /orders/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Ambil order berdasarkan ID
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.GetByIDResponse'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get order by ID
+      tags:
+      - Orders
+swagger: "2.0"

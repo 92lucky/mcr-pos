@@ -1,0 +1,226 @@
+version: "3.9"
+
+services:
+  # ============================================================
+  # DATABASE UNTUK KONG
+  # ============================================================
+  kong-database:
+    image: postgres:15
+    container_name: kong-database
+    environment:
+      POSTGRES_USER: kong
+      POSTGRES_PASSWORD: kong
+      POSTGRES_DB: kong
+    volumes:
+      - kong_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kong -d kong || exit 1"]
+      interval: 10s
+      retries: 10
+      timeout: 5s
+      start_period: 20s
+    networks:
+      - mcr-net
+
+  kong-migrations:
+    image: kong:3.4
+    container_name: kong-migrations
+    depends_on:
+      kong-database:
+        condition: service_healthy
+    environment:
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: kong-database
+      KONG_PG_USER: kong
+      KONG_PG_PASSWORD: kong
+      KONG_PG_DATABASE: kong
+    command: ["kong", "migrations", "bootstrap"]
+    networks:
+      - mcr-net
+
+  kong:
+    image: kong:3.4
+    container_name: kong
+    depends_on:
+      kong-migrations:
+        condition: service_completed_successfully
+    environment:
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: kong-database
+      KONG_PG_USER: kong
+      KONG_PG_PASSWORD: kong
+      KONG_PG_DATABASE: kong
+      KONG_PROXY_LISTEN: "0.0.0.0:8000"
+      KONG_ADMIN_LISTEN: "0.0.0.0:8001"
+    ports:
+      - "8000:8000"
+      - "8001:8001"
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # DATABASE UNTUK MICROSERVICES
+  # ============================================================
+  postgres:
+    image: postgres:15
+    container_name: app-postgres
+    environment:
+      POSTGRES_USER: yusran
+      POSTGRES_PASSWORD: yusran
+      POSTGRES_DB: yusran
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yusran"]
+      interval: 5s
+      retries: 10
+      timeout: 5s
+      start_period: 5s
+    volumes:
+      - app_pgdata:/var/lib/postgresql/data
+      - ./db_init:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # REDIS CACHE
+  # ============================================================
+  redis:
+    image: redis:latest
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+      timeout: 5s
+      start_period: 5s
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # RABBITMQ
+  # ============================================================
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - ./rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 10s
+      retries: 10
+      timeout: 5s
+      start_period: 20s
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # AUTH SERVICE (GOLANG)
+  # ============================================================
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    env_file:
+      - ./.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "7000:7000"
+    volumes:
+      - ./auth-service/config.docker.yaml:/app/config.docker.yaml
+    command: ["./app", "--config=config.docker.yaml"]
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # ORDER SERVICE (GOLANG)
+  # ============================================================
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    environment:
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    env_file:
+      - ./.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "7001:7001"
+    volumes:
+      - ./order-service/config.docker.yaml:/app/config.docker.yaml
+    command: ["./app", "--config=config.docker.yaml"]
+    networks:
+      - mcr-net
+
+  # ============================================================
+  # PRODUCT SERVICE (GOLANG)
+  # ============================================================
+  product-service:
+    build: ./product-service
+    container_name: product-service
+    environment:
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    env_file:
+      - ./.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "7002:7002"
+    volumes:
+      - ./product-service/config.docker.yaml:/app/config.docker.yaml
+      - ./product-service/wait-for-it.sh:/wait-for-it.sh
+    command:
+      [
+        "/wait-for-it.sh",
+        "redis:6379",
+        "--timeout=30",
+        "--strict",
+        "--",
+        "/wait-for-it.sh",
+        "rabbitmq:5672",
+        "--timeout=30",
+        "--strict",
+        "--",
+        "./app",
+        "--config=config.docker.yaml",
+      ]
+    networks:
+      - mcr-net
+
+# ============================================================
+# NETWORK & VOLUMES
+# ============================================================
+networks:
+  mcr-net:
+    driver: bridge
+
+volumes:
+  kong_data:
+  app_pgdata:

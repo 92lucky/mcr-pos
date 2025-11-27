@@ -1,0 +1,16 @@
+# Docker runtime data
+rabbitmq-data/
+app_pgdata/
+kong_data/
+
+# Env files
+*.env
+*.local.yaml
+*.docker.yaml
+
+# Node / Go / IDE
+node_modules/
+*.log
+*.swp
+.vscode/
+.idea/

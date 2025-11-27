@@ -1,0 +1,3 @@
+CREATE DATABASE mcr_auth;
+CREATE DATABASE mcr_order;
+CREATE DATABASE mcr_product;
